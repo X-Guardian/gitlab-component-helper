@@ -40,6 +40,10 @@ export interface RunResult {
   filesChecked: number;
   /** Things the run couldn't check, for stderr. */
   notes: string[];
+  /** Files that couldn't be read, as shown in the output. */
+  unreadable: string[];
+  /** Whether some check couldn't run in full: a fetch failed, a host was blocked, or ShellCheck failed or was skipped. */
+  incomplete: boolean;
 }
 
 export interface RunInput {
@@ -140,7 +144,8 @@ function shellcheckProblem(error: unknown): string | undefined {
  * Runs the validation checks and ShellCheck over each file.
  *
  * @param input - Files, checks and how to reach GitLab and ShellCheck.
- * @returns Findings per file, and notes on what couldn't be checked.
+ * @returns Findings per file, notes on what couldn't be checked, the files that couldn't be read, and whether the run
+ * was incomplete.
  * @throws {UsageError} When `scripts` was named in `--checks` and ShellCheck isn't found or can't be run.
  */
 export async function runChecks(input: RunInput): Promise<RunResult> {
@@ -190,8 +195,9 @@ export async function runChecks(input: RunInput): Promise<RunResult> {
 
   const blocked = runner.blockedHosts().map(cleanName);
   const versionLookupFailed = runner.versionLookupFailed();
+  const fetchFailures = groupFetchFailures(runner);
   const notes = [
-    ...groupFetchFailures(runner).map((group) => `${group.requests} request(s) to ${group.host} failed: ${group.hint}`),
+    ...fetchFailures.map((group) => `${group.requests} request(s) to ${group.host} failed: ${group.hint}`),
     blocked.length > 0
       ? `Not contacted: ${blocked.join(', ')}. Allow a host with --trusted-hosts, --server-host or a token for it.`
       : '',
@@ -202,5 +208,7 @@ export async function runChecks(input: RunInput): Promise<RunResult> {
     unreadable.length > 0 ? `Could not read: ${unreadable.map(cleanPath).join(', ')}` : '',
   ].filter(Boolean);
 
-  return { files: results, filesChecked: results.length, notes };
+  const incomplete = fetchFailures.length > 0 || blocked.length > 0 || versionLookupFailed.length > 0
+    || shellcheckProblemNote !== '' || scriptFailures.length > 0;
+  return { files: results, filesChecked: results.length, notes, unreadable, incomplete };
 }

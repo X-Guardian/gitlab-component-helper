@@ -148,6 +148,34 @@ suite('CLI bundle', function () {
     assert.deepEqual(issues.map((issue: { location: { path: string } }) => issue.location.path), ['service/.gitlab-ci.yml']);
   });
 
+  test('--strict exits 4 when a check could not run in full, and findings still exit 1', () => {
+    const project = join(base, 'strict');
+    mkdirSync(project);
+    writeFileSync(join(project, '.gitlab-ci.yml'), 'include:\n  - component: untrusted.example/group/project/deploy@1.0.0\n');
+    const args = ['--root', project, '--checks', 'inputs'];
+    const lenient = run(args);
+    assert.equal(lenient.code, 0);
+    assert.match(lenient.stderr, /Not contacted: untrusted\.example/);
+    assert.equal(run([...args, '--strict']).code, 4);
+    assert.equal(run([...args, '--strict', '--fail-on', 'warning']).code, 1);
+  });
+
+  test('a file that cannot be read exits 3', function () {
+    if (process.getuid?.() === 0) this.skip();
+    const project = join(base, 'unreadable');
+    mkdirSync(project);
+    const file = join(project, '.gitlab-ci.yml');
+    writeFileSync(file, 'job:\n  script: echo\n');
+    chmodSync(file, 0o000);
+    try {
+      const { code, stderr } = run(['--root', project, '--checks', 'local-includes']);
+      assert.match(stderr, /Could not read: \.gitlab-ci\.yml/);
+      assert.equal(code, 3);
+    } finally {
+      chmodSync(file, 0o644);
+    }
+  });
+
   test('a pattern that matches nothing is a usage error', () => {
     const { code, stderr } = run(['missing/**/*.yml']);
     assert.equal(code, 2);

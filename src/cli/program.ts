@@ -127,12 +127,26 @@ function parseChecksum(value: string): string {
   return digest;
 }
 
+/**
+ * Reads colour from the environment the way Node does: `FORCE_COLOR` set to `''`, `1`, `2`, `3` or `true` turns it
+ * on and any other value off, and wins over `NO_COLOR`; a non-empty `NO_COLOR` turns it off.
+ *
+ * @param env - The process environment.
+ * @returns Whether to colour, or `undefined` when neither variable decides.
+ */
+export function colorFromEnv(env: NodeJS.ProcessEnv): boolean | undefined {
+  if (env.FORCE_COLOR !== undefined) return ['', '1', '2', '3', 'true'].includes(env.FORCE_COLOR);
+  if (env.NO_COLOR) return false;
+  return undefined;
+}
+
 const HELP_AFTER = `
 Exit codes:
   0  no finding at or above --fail-on
   1  at least one finding at or above --fail-on
   2  usage error: a bad option, a path that matches nothing, or ShellCheck missing when scripts is in --checks
-  3  internal error, or --install-shellcheck couldn't download or verify ShellCheck
+  3  internal error, a file that couldn't be read, or --install-shellcheck couldn't download or verify ShellCheck
+  4  with --strict, no finding at or above --fail-on but a check couldn't run in full
 
 Examples:
   $ gitlab-ci-check
@@ -156,8 +170,10 @@ export function createProgram(version: string, cwd: string) {
     .addOption(new Option('--checks <list>', 'comma-separated checks to run').argParser(parseChecks).default<CliCheck[]>([...CLI_CHECKS], CLI_CHECKS.join(',')))
     .addOption(new Option('--fail-on <severity>', 'lowest severity that fails the run').choices(SEVERITIES).default('error' as const))
     .addOption(new Option('--code-quality-output-file <file>', 'also write a GitLab Code Quality report to this file'))
-    .addOption(new Option('--color', 'force colour in stylish output (default: on for a terminal)').env('FORCE_COLOR'))
-    .addOption(new Option('--no-color', 'turn colour off').env('NO_COLOR'))
+    .addOption(new Option('--strict', 'exit 4 when a check couldn\'t run in full: a failed fetch, a host not contacted, ShellCheck failing or skipped'))
+    // Not .env(): commander would treat FORCE_COLOR=0 as set. colorFromEnv reads both variables as Node does.
+    .addOption(new Option('--color', 'force colour in stylish output (default: on for a terminal) (env: FORCE_COLOR)'))
+    .addOption(new Option('--no-color', 'turn colour off (env: NO_COLOR)'))
     .addOption(new Option('--config <json>', 'settings as JSON, keyed without the gitlabComponentHelper. prefix').env('GCH_CONFIG_JSON'))
     .addOption(new Option('--log-level <level>', `stderr log level: ${LOG_LEVELS.join(', ')}, in any case`).argParser(parseLogLevel).env('GCH_LOG_LEVEL'))
     .addOption(new Option('--cache-dir <dir>', 'component cache directory').env('GCH_CACHE_DIR'))

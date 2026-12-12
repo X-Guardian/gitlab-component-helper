@@ -23,7 +23,10 @@ decisions:
       - Every environment variable it reads has an option; the option wins.
         Output is ESLint's stylish layout, plus an optional GitLab Code Quality
         report file. Exit codes are 0 clean, 1 findings at or above --fail-on,
-        2 usage error, 3 internal error.
+        2 usage error, 3 internal error or an unreadable file, and 4 with
+        --strict when a check couldn't run in full. Without --strict, checks
+        that couldn't run are notes, so a GitLab outage doesn't fail every
+        merge request.
       - --install-shellcheck downloads a ShellCheck release into the cache
         directory with Node's built-in fetch, zlib and a small tar reader, and
         checks its SHA-256 only when --shellcheck-checksum is given.

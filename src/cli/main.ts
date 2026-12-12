@@ -1,6 +1,6 @@
 /**
  * Entry point of `gitlab-ci-check`: check GitLab CI files and exit 0 (clean), 1 (findings at or above --fail-on),
- * 2 (usage error) or 3 (internal error).
+ * 2 (usage error), 3 (internal error or an unreadable file) or 4 (with --strict, a check couldn't run in full).
  */
 
 import { existsSync, realpathSync, statSync } from 'node:fs';
@@ -22,7 +22,7 @@ import { resolveCacheDir } from '../mcp/adapters/storage';
 import { isShellcheckLevel, isShellcheckShell } from '../utils/shellcheckOutput';
 import { formatCodeQuality } from './formatters/codeQuality';
 import { formatStylish } from './formatters/stylish';
-import { checksNamed, createProgram, UsageError, type CliCheck, type CliOptions } from './program';
+import { checksNamed, colorFromEnv, createProgram, UsageError, type CliCheck, type CliOptions } from './program';
 import { runChecks, type FileResult, type RunResult } from './run';
 
 declare const GCH_VERSION: string | undefined;
@@ -30,6 +30,7 @@ declare const GCH_VERSION: string | undefined;
 const EXIT_FINDINGS = 1;
 const EXIT_USAGE = 2;
 const EXIT_INTERNAL = 3;
+const EXIT_INCOMPLETE = 4;
 const SEVERITY_RANK: Record<FindingSeverity, number> = { error: 2, warning: 1, information: 0 };
 
 /**
@@ -274,7 +275,8 @@ function failed(result: RunResult, failOn: FindingSeverity): boolean {
  * @param opts - Parsed options.
  * @param checksNamed - Whether the checks came from `--checks`.
  * @param env - The process environment; token variables are removed from it.
- * @returns The exit code: 0, or 1 when a finding is at or above `--fail-on`.
+ * @returns The exit code: 3 when a file couldn't be read, else 1 when a finding is at or above `--fail-on`, else 4
+ * with `--strict` when a check couldn't run in full, else 0.
  * @throws {UsageError} For a command line that parses but can't run, such as a path that matches nothing.
  */
 export async function check(patterns: string[], opts: CliOptions, checksNamed: boolean, env: NodeJS.ProcessEnv): Promise<number> {
@@ -314,14 +316,16 @@ export async function check(patterns: string[], opts: CliOptions, checksNamed: b
   });
   if (selection.truncated) result.notes.push(`Stopped after ${selection.files.length} files; pass paths to check the rest.`);
 
-  process.stdout.write(formatStylish(result.files, { color: opts.color ?? process.stdout.isTTY === true }));
+  process.stdout.write(formatStylish(result.files, { color: opts.color ?? colorFromEnv(env) ?? process.stdout.isTTY === true }));
   if (opts.codeQualityOutputFile) {
     const file = path.resolve(opts.codeQualityOutputFile);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, formatCodeQuality(fromRepository(result.files, root)));
   }
   result.notes.forEach((note) => process.stderr.write(`${note}\n`));
-  return failed(result, opts.failOn) ? EXIT_FINDINGS : 0;
+  if (result.unreadable.length > 0) return EXIT_INTERNAL;
+  if (failed(result, opts.failOn)) return EXIT_FINDINGS;
+  return opts.strict && (result.incomplete || selection.truncated) ? EXIT_INCOMPLETE : 0;
 }
 
 /**

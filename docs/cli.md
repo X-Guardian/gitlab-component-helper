@@ -104,7 +104,7 @@ Paths are relative to `--root`, or absolute. A path or glob outside `--root` is 
 
 - A file is checked whatever its name.
 - A directory is searched for GitLab CI files.
-- A glob checks every file it matches, whatever its name. Quote globs so the shell doesn't expand them first.
+- A glob checks every file it matches, whatever its name. Quote globs so the shell doesn't expand them first. A glob only enters a skipped folder such as `dist` or `vendor` when it names it, as in `'dist/**/*.yml'`.
 - A path or glob starting with `!` leaves out what it matches.
 
 A path or glob that matches nothing is an error.
@@ -122,7 +122,7 @@ The output follows ESLint's `stylish` layout and prints nothing when there are n
 ✖ 3 problems (1 error, 2 warnings, 0 info)
 ```
 
-Colour is on when stdout is a terminal. `--color` (or `FORCE_COLOR`) turns it on in CI logs, and `--no-color` (or `NO_COLOR`) turns it off.
+Colour is on when stdout is a terminal. `--color` turns it on in CI logs, and `--no-color` turns it off. Without either, `FORCE_COLOR` and `NO_COLOR` work as they do for Node: `FORCE_COLOR` set to `1`, `2`, `3`, `true` or nothing turns colour on, any other value (such as `0`) turns it off, and it wins over `NO_COLOR`. An empty `NO_COLOR` is ignored.
 
 `--code-quality-output-file <file>` also writes a [GitLab Code Quality](https://docs.gitlab.com/ci/testing/code_quality/) report, for the merge request widget. Its paths are relative to the repository holding `--root`, and a finding keeps its fingerprint when lines above it change.
 
@@ -131,9 +131,10 @@ Colour is on when stdout is a terminal. `--color` (or `FORCE_COLOR`) turns it on
 | `0` | No finding at or above `--fail-on` |
 | `1` | At least one finding at or above `--fail-on` (default `error`) |
 | `2` | Usage error: a bad option, a path that matches nothing, or ShellCheck missing or not executable when `scripts` was asked for |
-| `3` | Internal error, or `--install-shellcheck` couldn't download or verify ShellCheck |
+| `3` | Internal error, a file that couldn't be read, or `--install-shellcheck` couldn't download or verify ShellCheck |
+| `4` | With `--strict`: no finding at or above `--fail-on`, but a check couldn't run in full |
 
-Notes on what couldn't be checked, such as a host that refused a request, go to stderr.
+Notes on what couldn't be checked go to stderr: a request that failed, a host the CLI wasn't allowed to contact, a version lookup that failed, ShellCheck failing or skipped, or the file cap reached. They don't change the exit code unless you pass `--strict`, so a GitLab outage doesn't fail every merge request by default.
 
 ## Options
 
@@ -145,6 +146,7 @@ Each environment variable the CLI reads has an option. The option wins when both
 | `--checks <list>` | | Comma-separated checks to run |
 | `--fail-on <severity>` | | `error` (default), `warning` or `information` |
 | `--code-quality-output-file <file>` | | Also write a Code Quality report to this file |
+| `--strict` | | Exit 4 when a check couldn't run in full and nothing failed the run |
 | `--color`, `--no-color` | `FORCE_COLOR`, `NO_COLOR` | Colour in the output |
 | `--config <json>` | `GCH_CONFIG_JSON` | Settings as JSON, keyed without the `gitlabComponentHelper.` prefix |
 | `--log-level <level>` | `GCH_LOG_LEVEL` | `DEBUG`, `INFO`, `WARN` or `ERROR`, in any case, to stderr |

@@ -5,7 +5,7 @@
 
 import * as assert from 'node:assert/strict';
 import { CommanderError } from '@commander-js/extra-typings';
-import { checksNamed, createProgram, type CliOptions, type Program } from '../../src/cli/program';
+import { checksNamed, colorFromEnv, createProgram, type CliOptions, type Program } from '../../src/cli/program';
 
 const ENV_OPTIONS: Array<[string, keyof CliOptions, string, unknown]> = [
   ['GCH_CONFIG_JSON', 'config', '{"cacheTime":5}', '{"cacheTime":5}'],
@@ -126,14 +126,35 @@ suite('CLI program', () => {
     assert.equal(parse([]).logLevel, 'DEBUG');
   });
 
-  test('colour: --color, --no-color, FORCE_COLOR and NO_COLOR', () => {
-    assert.equal(parse(['--color']).color, true);
-    assert.equal(parse(['--no-color']).color, false);
+  test('colour: --color and --no-color, whatever the environment', () => {
     process.env.NO_COLOR = '1';
-    assert.equal(parse([]).color, false);
-    delete process.env.NO_COLOR;
+    assert.equal(parse(['--color']).color, true);
     process.env.FORCE_COLOR = '1';
-    assert.equal(parse([]).color, true);
+    assert.equal(parse(['--no-color']).color, false);
+    assert.equal(parse([]).color, undefined);
+  });
+
+  const COLOR_ENV: Array<[NodeJS.ProcessEnv, boolean | undefined]> = [
+    [{}, undefined],
+    [{ FORCE_COLOR: '' }, true],
+    [{ FORCE_COLOR: '1' }, true],
+    [{ FORCE_COLOR: '3' }, true],
+    [{ FORCE_COLOR: 'true' }, true],
+    [{ FORCE_COLOR: '0' }, false],
+    [{ FORCE_COLOR: 'false' }, false],
+    [{ NO_COLOR: '1' }, false],
+    [{ NO_COLOR: '' }, undefined],
+    [{ NO_COLOR: '1', FORCE_COLOR: '1' }, true],
+  ];
+  for (const [env, expected] of COLOR_ENV) {
+    test(`colour from the environment as Node reads it: ${JSON.stringify(env)}`, () => {
+      assert.equal(colorFromEnv(env), expected);
+    });
+  }
+
+  test('--strict is off by default', () => {
+    assert.equal(parse([]).strict, undefined);
+    assert.equal(parse(['--strict']).strict, true);
   });
 
   test('--token is repeatable and splits at the first =', () => {

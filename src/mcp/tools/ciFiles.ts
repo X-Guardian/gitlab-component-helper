@@ -40,6 +40,8 @@ function configuredGlobs(): string[] {
 interface WalkState {
   /** Whether a file the walk reaches is collected. */
   matches(file: string): boolean;
+  /** Whether the walk goes into a directory, by its name. */
+  enters(name: string): boolean;
   found: string[];
   directories: number;
   maxFiles: number;
@@ -68,7 +70,7 @@ async function walk(dir: string, state: WalkState, depth: number): Promise<boole
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (SKIPPED_DIRS.has(entry.name)) continue;
+      if (!state.enters(entry.name)) continue;
       if (await walk(full, state, depth + 1)) return true;
     } else if (entry.isFile() && state.matches(full)) {
       state.found.push(full);
@@ -125,11 +127,13 @@ function isCiFile(): (file: string) => boolean {
  *
  * @param matches - Which files the walk collects.
  * @param limits - File and directory caps; the defaults apply where unset.
+ * @param named - Directory names the walk enters even though it skips them by default.
  * @returns A fresh walk state.
  */
-function walkState(matches: (file: string) => boolean, limits: WalkLimits): WalkState {
+function walkState(matches: (file: string) => boolean, limits: WalkLimits, named: ReadonlySet<string> = new Set()): WalkState {
   return {
     matches,
+    enters: (name) => !SKIPPED_DIRS.has(name) || named.has(name),
     found: [],
     directories: 0,
     maxFiles: limits.maxFiles ?? MAX_CI_FILES,
@@ -199,7 +203,8 @@ export function globBase(absoluteGlob: string): string {
 
 /**
  * Select files by command-line patterns, relative to the first root or absolute: a file is taken as given, a
- * directory is walked for GitLab CI files, and a glob takes every file it matches whatever its name. A pattern
+ * directory is walked for GitLab CI files, and a glob takes every file it matches whatever its name. Both walks skip
+ * dependency and build folders such as `node_modules` and `dist`, unless the glob names the folder. A pattern
  * starting with `!` drops the files it matches, or everything under it when it names a directory. With no patterns,
  * every GitLab CI file under the roots. Only files inside a root are returned.
  *
@@ -238,7 +243,8 @@ export async function collectFiles(workspace: McpWorkspace, patterns: readonly s
     let state: WalkState;
     if (hasMagic(pattern)) {
       const glob = absolutePattern(root, pattern);
-      state = walkState((file) => minimatch(toPosix(file), glob, { dot: true }), subLimits);
+      // `**/*.yml` shouldn't reach into node_modules, but `dist/**/*.yml` and `**/vendor/*.yml` ask for those folders.
+      state = walkState((file) => minimatch(toPosix(file), glob, { dot: true }), subLimits, new Set(glob.split('/')));
       truncated = (await walk(path.resolve(globBase(glob)), state, 0)) || truncated;
     } else {
       // Resolved here so `..` reaches another root; the workspace refuses `..` from agents.

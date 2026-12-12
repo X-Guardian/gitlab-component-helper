@@ -18,6 +18,7 @@ const FILES = [
   'templates/lint/template.yml',
   'templates/test/template.yml',
   'node_modules/pkg/.gitlab-ci.yml',
+  'build/ci/generated.yml',
   'README.md',
 ];
 
@@ -55,8 +56,15 @@ suite('collectFiles', () => {
     assert.deepEqual((await select(['./ci/*.yml'])).files, ['ci/build.gitlab-ci.yml', 'ci/deploy.yml']);
   });
 
-  test('a glob skips dependency directories', async () => {
+  test('a glob skips dependency and build directories it doesn\'t name', async () => {
     assert.deepEqual((await select(['**/.gitlab-ci.yml'])).files, ['.gitlab-ci.yml']);
+    assert.ok(!(await select(['**/*.yml'])).files.includes('build/ci/generated.yml'));
+  });
+
+  test('a glob enters a skipped directory it names', async () => {
+    assert.deepEqual((await select(['build/**/*.yml'])).files, ['build/ci/generated.yml']);
+    assert.deepEqual((await select(['**/build/**/*.yml'])).files, ['build/ci/generated.yml']);
+    assert.deepEqual((await select(['node_modules/*/.gitlab-ci.yml'])).files, ['node_modules/pkg/.gitlab-ci.yml']);
   });
 
   test('! excludes by glob or by directory', async () => {
