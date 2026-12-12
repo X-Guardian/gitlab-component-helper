@@ -2,7 +2,7 @@
 version: '2.0'
 decisions:
   ADR-417:
-    title: "Ship a headless gitlab-ci-check CLI on npm, published by trusted publishing"
+    title: "Ship a headless gitlab-ci-check CLI on npm, staged by trusted publishing"
     date: '2026-12-04'
     status: proposed
     context: |-
@@ -30,26 +30,34 @@ decisions:
       - --install-shellcheck downloads a ShellCheck release into the cache
         directory with Node's built-in fetch, zlib and a small tar reader, and
         checks its SHA-256 only when --shellcheck-checksum is given.
-      - .github/workflows/publish-cli.yml publishes packages/cli with npm
-        trusted publishing, on workflow_run after CI on beta (dist-tag beta)
-        and after Release on main (dist-tag latest), with the extension's
-        version.
+      - packages/cli has the extension's version, set by release-it's
+        after:bump hook. A publish-npm job in Publish Beta (dist-tag beta) and
+        in Release (dist-tag latest) runs npm stage publish with npm trusted
+        publishing, and a maintainer approves each staged version on npm. The
+        bundle is built in a job without id-token write (npm ci
+        --ignore-scripts on beta) and handed over as an artifact.
     rationale:
       - Reusing the MCP server's headless core keeps the CLI, the editor and
         the MCP server reporting the same findings.
       - A dependency-free bundle installs fast with npx and has no supply chain
         of its own at install time.
-      - "npm allows one trusted publisher per package and checks the workflow
-        that starts the run, so one workflow_run workflow is the only way to
-        publish from both the beta and the main flow without an npm token."
-      - The Release workflow creates the GitHub Release with GITHUB_TOKEN,
-        which doesn't trigger release events, so publishing can't hang off one.
+      - npm allows several trusted publishers per package, so each manual
+        dispatch that publishes the extension can stage the CLI too. A version
+        goes out only when someone asks for it, and a failed job can be re-run.
+      - Building without the OIDC token means a bad dependency or build script
+        that reaches beta can't publish.
+      - Staging adds a human approval on npm before a version is installable.
     alternatives_considered:
       - name: Run the MCP server from CI
         rejected_because: It speaks MCP over stdio, returns agent-oriented JSON
           and has no exit code for findings.
-      - name: Publish from ci.yml and release.yml directly
-        rejected_because: npm allows only one trusted publisher per package.
+      - name: One workflow_run workflow for both channels
+        rejected_because: workflow_run only fires from the copy on the default
+          branch, it would stage a version on every push to beta, and a failed
+          CI job after the version bump left nothing to re-run.
+      - name: release-it's npm.stage in the Release job
+        rejected_because: That job would hold id-token write while it runs npm
+          ci and the build.
       - name: An NPM_TOKEN secret
         rejected_because: A long-lived token to store and rotate, where trusted
           publishing needs none and adds provenance.
@@ -66,17 +74,21 @@ decisions:
           findings in the Code Quality widget.
         - No npm token to manage; packages get provenance.
       negative:
-        - The first version is published by hand, since npm only configures a
-          trusted publisher for a package that exists.
-        - A stable npm release waits for the whole Release run, so a failed
-          Marketplace publish holds it back.
+        - Each version waits for a maintainer to approve it on npm, and npm view
+          can't see a staged version, so re-running a publish-npm job that
+          succeeded stages a duplicate to reject.
+        - A trusted publisher expires if it hasn't staged within 2 days of being
+          added, so each is added just before its workflow first runs.
         - Without --shellcheck-checksum, an installed ShellCheck is trusted on
-          HTTPS alone.
+          GitHub's HTTPS download and, on later runs, the job cache.
     references:
       - src/cli/
       - src/core/shellcheck/install.ts
       - src/core/shellcheck/lintUnits.ts
-      - .github/workflows/publish-cli.yml
+      - .github/workflows/publish-beta.yml
+      - .github/workflows/release.yml
+      - .release-it.json
+      - .release-it.beta.json
       - docs/cli.md
       - docs/RELEASING.md
     supersedes: []
